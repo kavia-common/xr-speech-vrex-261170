@@ -58,7 +58,8 @@
 #define XRSV_WS_NEXTGEN_JSON_KEY_ELEMENT_AUDIO_WUW_DSP_PREPROCESSING    "dspPreprocessing"
 #define XRSV_WS_NEXTGEN_JSON_KEY_ELEMENT_AUDIO_WUW_DETECTOR             "detector"
 #define XRSV_WS_NEXTGEN_JSON_KEY_ELEMENT_AUDIO_WUW_DETECTOR_VENDOR      "vendor"
-#define XRSV_WS_NEXTGEN_JSON_KEY_ELEMENT_AUDIO_WUW_DETECTOR_SENSITIVITY "sensitivity"
+#define XRSV_WS_NEXTGEN_JSON_KEY_ELEMENT_AUDIO_WUW_DETECTOR_SENSITIVITY "keywordSensitivity"
+#define XRSV_WS_NEXTGEN_JSON_KEY_ELEMENT_AUDIO_WUW_DETECTOR_SENS_TRIG   "keywordSensitivityTriggered"
 #define XRSV_WS_NEXTGEN_JSON_KEY_ELEMENT_AUDIO_WUW_DETECTOR_GAIN        "gain"
 #define XRSV_WS_NEXTGEN_JSON_KEY_ELEMENT_AUDIO_WUW_DETECTOR_SNR         "signalNoiseRatio"
 #define XRSV_WS_NEXTGEN_JSON_KEY_ELEMENT_AUDIO_WUW_DETECTOR_NONLINEAR   "keywordConfidenceNonLinear"
@@ -595,8 +596,8 @@ void xrsv_ws_nextgen_handler_ws_session_begin(void *data, const uuid_t uuid, xrs
       stream_params.keyword_sample_begin               = detector_result->offset_kwd_begin - detector_result->offset_buf_begin;
       stream_params.keyword_sample_end                 = detector_result->offset_kwd_end   - detector_result->offset_buf_begin;
       stream_params.keyword_doa                        = detector_result->doa;
-      stream_params.keyword_sensitivity                = 0.0;
-      stream_params.keyword_sensitivity_triggered      = false;
+      stream_params.keyword_sensitivity                = detector_result->sensitivity;
+      stream_params.keyword_sensitivity_triggered      = true;
       stream_params.keyword_sensitivity_high           = 0.0;
       stream_params.keyword_sensitivity_high_support   = false;
       stream_params.keyword_sensitivity_high_triggered = false;
@@ -692,6 +693,10 @@ void xrsv_ws_nextgen_handler_ws_session_config(void *data, const uuid_t uuid, xr
 
       rc |= json_object_set_new_nocheck(obj_wuw, XRSV_WS_NEXTGEN_JSON_KEY_ELEMENT_AUDIO_WUW_DETECTOR, obj_detector);
       // Detector Object
+
+      rc |= json_object_set_new_nocheck(obj_detector, XRSV_WS_NEXTGEN_JSON_KEY_ELEMENT_AUDIO_WUW_DETECTOR_SENSITIVITY, json_real(stream_params->keyword_sensitivity));
+      rc |= json_object_set_new_nocheck(obj_detector, XRSV_WS_NEXTGEN_JSON_KEY_ELEMENT_AUDIO_WUW_DETECTOR_SENS_TRIG, stream_params->keyword_sensitivity_triggered ? json_true() : json_false());
+
       rc |= json_object_set_new_nocheck(obj_detector, XRSV_WS_NEXTGEN_JSON_KEY_ELEMENT_AUDIO_WUW_DETECTOR_VENDOR, json_string(stream_params->detector_name));
       rc |= json_object_set_new_nocheck(obj_detector, XRSV_WS_NEXTGEN_JSON_KEY_ELEMENT_AUDIO_WUW_DETECTOR_GAIN, json_real(stream_params->keyword_gain));
       rc |= json_object_set_new_nocheck(obj_detector, XRSV_WS_NEXTGEN_JSON_KEY_ELEMENT_AUDIO_WUW_DETECTOR_SNR, json_real(stream_params->signal_noise_ratio));
