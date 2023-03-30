@@ -42,6 +42,7 @@ typedef struct {
    json_t *                    obj_init_stb_audio;
    json_t *                    obj_init_app;
    json_t *                    obj_init_elements;
+   json_t *                    obj_stream_begin;
    json_t *                    obj_stream_end;
    json_t *                    obj_stream_end_payload;
    char                        query_element_trx[41];
@@ -50,6 +51,7 @@ typedef struct {
    bool                        mask_pii;
    void *                      user_data;
    bool                        user_initiated;
+   bool                        first_audio_stream;
    xrsr_recv_event_t           recv_event;
    uuid_t                      uuid;
 } xrsv_ws_nextgen_obj_t;

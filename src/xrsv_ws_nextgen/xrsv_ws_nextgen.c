@@ -84,6 +84,7 @@
 
 #define XRSV_WS_NEXTGEN_JSON_MSG_TYPE_INIT                              "init"
 #define XRSV_WS_NEXTGEN_JSON_MSG_TYPE_EOS                               "endOfStream"
+#define XRSV_WS_NEXTGEN_JSON_MSG_TYPE_SOS                               "startOfStream"
 #define XRSV_WS_NEXTGEN_JSON_API_VERSION                                "2.0.0p0"
 #define XRSV_WS_NEXTGEN_JSON_DOWNSTREAM_PROTOCOL                        "thisWebsocket"
 #define XRSV_WS_NEXTGEN_JSON_ELEMENT_AUDIO_TRIGGER_PTT                  "ptt"
@@ -96,6 +97,7 @@
 
 static bool     xrsv_ws_nextgen_object_is_valid(xrsv_ws_nextgen_obj_t *obj);
 static void     xrsv_ws_nextgen_msg_init(xrsv_ws_nextgen_obj_t *obj, uint8_t **buffer, uint32_t *length);
+static void     xrsv_ws_nextgen_msg_stream_begin(xrsv_ws_nextgen_obj_t *obj, uint8_t **buffer, uint32_t *length);
 static void     xrsv_ws_nextgen_msg_stream_end(xrsv_ws_nextgen_obj_t *obj, int32_t reason, uint8_t **buffer, uint32_t *length);
 static bool     xrsv_ws_nextgen_msg_decode(xrsv_ws_nextgen_obj_t *obj, json_t *obj_json);
 static uint64_t xrsv_ws_nextgen_time_get(void);
@@ -280,21 +282,32 @@ xrsv_ws_nextgen_object_t xrsv_ws_nextgen_create(const xrsv_ws_nextgen_params_t *
       return(NULL);
    }
 
-   if((obj->obj_stream_end = json_object()) == NULL) {
+   if((obj->obj_stream_begin = json_object()) == NULL) {
       XLOGD_ERROR("object create failed");
+      json_decref(obj->obj_init);
+      free(obj);
+      return(NULL);
+   } else if((obj->obj_stream_end = json_object()) == NULL) {
+      XLOGD_ERROR("object create failed");
+      json_decref(obj->obj_stream_begin);
       json_decref(obj->obj_init);
       free(obj);
       return(NULL);
    } else if((obj->obj_stream_end_payload = json_object()) == NULL) {
       XLOGD_ERROR("object create failed");
+      json_decref(obj->obj_stream_begin);
       json_decref(obj->obj_stream_end);
       json_decref(obj->obj_init);
       free(obj);
       return(NULL);
    }
 
+   // SOS Object
+   rc  = json_object_set_new_nocheck(obj->obj_stream_begin, XRSV_WS_NEXTGEN_JSON_KEY_MSG_TYPE, json_string(XRSV_WS_NEXTGEN_JSON_MSG_TYPE_SOS));
+   // End SOS Object
+
    // EOS Object
-   rc  = json_object_set_new_nocheck(obj->obj_stream_end, XRSV_WS_NEXTGEN_JSON_KEY_MSG_TYPE, json_string(XRSV_WS_NEXTGEN_JSON_MSG_TYPE_EOS));
+   rc |= json_object_set_new_nocheck(obj->obj_stream_end, XRSV_WS_NEXTGEN_JSON_KEY_MSG_TYPE, json_string(XRSV_WS_NEXTGEN_JSON_MSG_TYPE_EOS));
    rc |= json_object_set_new_nocheck(obj->obj_stream_end, XRSV_WS_NEXTGEN_JSON_KEY_MSG_PAYLOAD, obj->obj_stream_end_payload);
 
    // EOS Payload
@@ -306,6 +319,7 @@ xrsv_ws_nextgen_object_t xrsv_ws_nextgen_create(const xrsv_ws_nextgen_params_t *
       XLOGD_ERROR("object set failed");
       json_decref(obj->obj_init);
       json_decref(obj->obj_stream_end);
+      json_decref(obj->obj_stream_begin);
       free(obj);
       return(NULL);
    }
@@ -320,6 +334,7 @@ xrsv_ws_nextgen_object_t xrsv_ws_nextgen_create(const xrsv_ws_nextgen_params_t *
    obj->identifier = XRSV_WS_NEXTGEN_IDENTIFIER;
    obj->mask_pii   = params->mask_pii;
    obj->user_data  = params->user_data;
+   obj->recv_event = XRSR_RECV_EVENT_NONE;
 
    return(obj);
 }
@@ -562,6 +577,11 @@ void xrsv_ws_nextgen_destroy(xrsv_ws_nextgen_object_t object) {
       json_decref(obj->obj_init);
       obj->obj_init = NULL;
    }
+   if(obj->obj_stream_begin != NULL) {
+      XLOGD_INFO("free stream begin object");
+      json_decref(obj->obj_stream_begin);
+      obj->obj_stream_begin = NULL;
+   }
    if(obj->obj_stream_end != NULL) {
       XLOGD_INFO("free stream end object");
       json_decref(obj->obj_stream_end);
@@ -615,7 +635,8 @@ void xrsv_ws_nextgen_handler_ws_session_begin(void *data, const uuid_t uuid, xrs
       stream_params.dsp_name                           = (detector_result->dsp_name)      ? detector_result->dsp_name      : "unknown";
    }
 
-   obj->user_initiated = config_out->user_initiated;
+   obj->user_initiated     = config_out->user_initiated;
+   obj->first_audio_stream = true;
    uuid_copy(obj->uuid, uuid);
 
    if(obj->handlers.session_begin != NULL) {
@@ -636,6 +657,10 @@ void xrsv_ws_nextgen_handler_ws_session_begin(void *data, const uuid_t uuid, xrs
    uuid_unparse_lower(uuid, uuid_str);
    rc |= json_object_set_new_nocheck(obj->obj_init, XRSV_WS_NEXTGEN_JSON_KEY_TRX, json_string(uuid_str));
    // End Root Object
+
+   // SOS object
+   rc |= json_object_set_new_nocheck(obj->obj_stream_begin, XRSV_WS_NEXTGEN_JSON_KEY_TRX, json_string(uuid_str));
+   // End SOS object
 
    // EOS object
    rc |= json_object_set_new_nocheck(obj->obj_stream_end, XRSV_WS_NEXTGEN_JSON_KEY_TRX, json_string(uuid_str));
@@ -740,6 +765,26 @@ void xrsv_ws_nextgen_handler_ws_stream_begin(void *data, const uuid_t uuid, xrsr
       XLOGD_ERROR("invalid object");
       return;
    }
+   if(!obj->first_audio_stream && obj->send != NULL) { // Create 'start of stream' message.  Note: This may need to be done in the application's context
+      uint8_t *buffer = NULL;
+      uint32_t length = 0;
+      xrsv_ws_nextgen_msg_stream_begin(obj, &buffer, &length);
+
+      if(buffer == NULL || length == 0) {
+         XLOGD_ERROR("invalid message");
+      } else {
+         XLOGD_INFO("msg stream begin <%s>", buffer);
+
+         xrsr_result_t result = (*obj->send)(obj->param, buffer, length);
+         free(buffer);
+
+         if(result != XRSR_RESULT_SUCCESS) {
+            XLOGD_ERROR("result <%s>", xrsr_result_str(result));
+         }
+      }
+   }
+   obj->first_audio_stream = false;
+
    if(obj->handlers.stream_begin != NULL) {
       (*obj->handlers.stream_begin)(uuid, src, timestamp, obj->user_data);
    }
@@ -888,6 +933,26 @@ void xrsv_ws_nextgen_msg_init(xrsv_ws_nextgen_obj_t *obj, uint8_t **buffer, uint
    }
 
    *buffer = (uint8_t *)json_dumps(obj_init, JSON_COMPACT);
+   if(*buffer == NULL) {
+      *length = 0;
+      XLOGD_ERROR("unable to dump json");
+      return;
+   }
+   *length = strlen((const char *)(*buffer));
+}
+
+void xrsv_ws_nextgen_msg_stream_begin(xrsv_ws_nextgen_obj_t *obj, uint8_t **buffer, uint32_t *length) {
+   json_t *obj_stream_begin = obj->obj_stream_begin;
+   int rc;
+
+   // Update the dynamic values
+   rc  = json_object_set_new_nocheck(obj_stream_begin, XRSV_WS_NEXTGEN_JSON_KEY_CREATED, json_integer(xrsv_ws_nextgen_time_get()));
+
+   if(rc != 0) {
+      XLOGD_ERROR("object set failed");
+   }
+
+   *buffer = (uint8_t *)json_dumps(obj_stream_begin, JSON_COMPACT);
    if(*buffer == NULL) {
       *length = 0;
       XLOGD_ERROR("unable to dump json");
@@ -1087,7 +1152,11 @@ bool xrsv_ws_nextgen_msgtype_server_stream_end(xrsv_ws_nextgen_obj_t *obj, json_
    reason = json_integer_value(obj_reason);
    obj->recv_event = (reason == XRSV_STREAM_END_END_OF_SPEECH ? XRSR_RECV_EVENT_EOS_SERVER : XRSR_RECV_EVENT_DISCONNECT_REMOTE);
 
-   return true;
+   if(reason == XRSV_STREAM_END_END_OF_SPEECH) {
+      return(false);
+   } else {
+      return(true);
+   }
 }
 
 bool xrsv_ws_nextgen_msgtype_tv_control(xrsv_ws_nextgen_obj_t *obj, json_t *obj_json) {
