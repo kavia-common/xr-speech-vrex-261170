@@ -410,7 +410,7 @@ bool xrsv_http_handler_recv_msg(xrsv_http_object_t object, xrsr_recv_msg_t type,
          json_t *obj_json = json_loadb((const char *)buffer, length, JSON_DECODE_ANY, NULL);
          json_t *temp;
          if(NULL == obj_json) {
-            XLOGD_ERROR("Failed to parse JSON response");
+            XLOGD_TELEMETRY("Failed to parse JSON response");
             return(false);
          }
 
@@ -443,7 +443,7 @@ bool xrsv_http_handler_recv_msg(xrsv_http_object_t object, xrsr_recv_msg_t type,
                }
             }
          } else {
-            XLOGD_WARN("No transcription");
+            XLOGD_TELEMETRY("No transcription");
          }
 
          // TRX
