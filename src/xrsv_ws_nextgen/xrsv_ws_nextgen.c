@@ -209,6 +209,9 @@ xrsv_ws_nextgen_object_t xrsv_ws_nextgen_create(const xrsv_ws_nextgen_params_t *
    if(params->test_flag) {
       rc |= json_array_append_new(obj_capabilities, json_string("TEST"));
    }
+   if(params->bypass_wuw_verification) {
+      rc |= json_array_append_new(obj_capabilities, json_string("BYPASS_WUW"));
+   }
 
    if(params->experience) {
       rc |= json_object_set_new_nocheck(obj->obj_init_stb, XRSV_WS_NEXTGEN_JSON_KEY_ELEMENT_EXPERIENCE, json_string(params->experience));
